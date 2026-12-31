@@ -27,3 +27,14 @@ document.addEventListener('change',async e=>{const t=e.target,f=t.files&&t.files
  if(t.id==='dimg')await slice(f);
  else if(t.classList.contains('one')){const i=await load(f);putImg(t.dataset.n,'detail',cut(i,0,0,i.width,i.height,Math.min(900,i.width)));render();alert('登録しました。カードをもう一度タップすると表示されます')}}catch(x){alert('画像を読み込めませんでした')}});
 idbOpen();
+document.head.insertAdjacentHTML('beforeend',`<style>#sheet{max-height:92%}
+.list.grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;align-items:start}
+.list.grid button{position:relative;display:flex;flex-direction:column;margin:0;padding:1px;min-width:0;text-align:center}
+.grid img,.grid .noimg{width:100%;aspect-ratio:121/178;object-fit:contain}
+.grid span{font-size:9px;line-height:11px;height:22px;overflow:hidden;overflow-wrap:anywhere}
+.grid b{position:absolute;top:0;right:0;background:#000d;color:#ffe08a;font-size:12px;padding:0 3px;border-radius:4px}
+.grid [hidden]{display:none}</style>`);
+pile=k=>{const a=S.g[k],m=new Map();
+ a.forEach((c,i)=>{const id=k==='deck'||k==='ex'?c.n+(c.up?'（表側）':''):i;if(m.has(id))m.get(id).q++;else m.set(id,{c,i,q:1})});
+ open_(`<div class="row"><b>${NAMES[k]} ${a.length}枚</b>${k==='deck'?btn('shuf','シャッフル'):''}</div>`+(k==='deck'?'<input id="q" placeholder="カード名で検索">':'')
+ +'<div class="list grid">'+[...m.values()].map(({c,i,q})=>{const s=thumbOf(c.n),name=esc(c.n)+(c.up?'（表側）':'');return btn(`c:${k}:${i}`,(s?`<img src="${s}" alt="">`:'<div class="noimg"></div>')+`<span>${name}</span>`+(q>1?`<b>×${q}</b>`:''))}).join('')+'</div>')};
