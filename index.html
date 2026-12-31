@@ -1,0 +1,123 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="一人回し">
+<meta name="theme-color" content="#151a2b">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon.png">
+<title>OCG一人回し</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#151a2b;color:#f2f1ec;font:15px -apple-system,"Hiragino Sans",sans-serif;padding:env(safe-area-inset-top) 6px calc(env(safe-area-inset-bottom) + 70px);touch-action:manipulation}
+button,input,textarea,select{font:inherit;color:inherit;background:#2a3250;border:1px solid #47517a;border-radius:6px;padding:10px;font-size:16px}
+textarea,input,select{width:100%;background:#0e1220;margin:4px 0}
+.row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+#board{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px}
+.z{height:78px;border:1px dashed #47517a;border-radius:6px;font-size:11px;padding:2px;overflow:hidden;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow-wrap:anywhere;line-height:1.25}
+.card{border:2px solid #c9a45c;background:#2a3250;font-size:12px;font-weight:600}
+.down{background:#4a2f25;color:#d8c3b5}.def{border-color:#62b6cb;border-width:2px 7px}
+.pick .z{border-color:#ffe08a;border-style:solid}
+.z small{color:#aeb6d6;font-size:10px}
+#hand{display:flex;gap:6px;overflow-x:auto;padding:4px 0;min-height:104px}
+#hand .z{flex:0 0 76px;height:96px}
+#bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:6px;padding:8px 8px calc(env(safe-area-inset-bottom) + 8px);background:#0e1220}
+#bar button{flex:1;padding:12px 2px}
+#sheet{position:fixed;left:0;right:0;bottom:0;max-height:80%;overflow:auto;background:#202744;border-top:2px solid #c9a45c;padding:12px 12px calc(env(safe-area-inset-bottom) + 16px);z-index:2}
+#sheet:empty{display:none}
+.list button{display:block;width:100%;text-align:left;margin:4px 0}
+</style></head><body>
+<div class="row" id="top"></div><div id="msg" class="row"></div>
+<div id="board"></div><div class="row" id="piles"></div><div id="hand"></div>
+<div id="bar"></div><div id="sheet"></div>
+<script>
+const KEY='ygo-solo-v1';
+let S={decks:{'マイデッキ':{main:'',ex:''}},cur:'マイデッキ',g:null,h:[]};
+try{S=JSON.parse(localStorage.getItem(KEY))||S}catch(e){}
+let pick=null,under=false;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const btn=(a,t,c='')=>`<button data-a="${a}" class="${c}">${t}</button>`;
+const NAMES={hand:'手札',deck:'デッキ',ex:'EXデッキ',gy:'墓地',ban:'除外'};
+const zname=i=>i<2?'EXモンスター'+(i+1):i<7?'モンスター'+(i-1):i<12?'魔法・罠'+(i-6):'フィールド';
+const card=n=>({n,down:false,def:false,ctr:0,mats:[]});
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('保存できませんでした')}}
+function act(log,fn){S.h.push(JSON.stringify(S.g));if(S.h.length>60)S.h.shift();fn(S.g);S.g.log.unshift(log);S.g.log.length=Math.min(S.g.log.length,100);save();render()}
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function parse(t){const a=[];t.split('\n').forEach(l=>{l=l.trim();if(!l)return;const m=l.match(/^(.*?)[\s　]*[x×*＊\s　][\s　]*([0-9０-９]+)枚?$/);const n=m?m[1].trim():l;const c=m?+m[2].normalize('NFKC'):1;for(let i=0;i<Math.min(c,60);i++)a.push(card(n))});return a}
+function start(){const d=S.decks[S.cur],main=parse(d.main),ex=parse(d.ex);
+ if(main.length<40||main.length>60||ex.length>15){alert(`メインは40〜60枚、EXは0〜15枚です（現在 ${main.length}／${ex.length}）`);return edit()}
+ if(S.g)S.h.push(JSON.stringify(S.g));
+ shuffle(main);S.g={hand:main.splice(0,5),deck:main,ex,gy:[],ban:[],z:Array(13).fill(null),lp:8000,log:['ゲーム開始（初手5枚）']};
+ pick=null;close();save();render()}
+const get=p=>p.p==='z'?S.g.z[p.i]:S.g[p.p][p.i];
+function take(g,p){if(p.p!=='z')return g[p.p].splice(p.i,1)[0];const c=g.z[p.i];g.z[p.i]=null;return c}
+function send(p,to,pos){const c=get(p);close();act(`${c.n} → ${NAMES[to]}${pos||''}`,g=>{take(g,p);
+ if(p.p==='z'){g.gy.push(...c.mats.map(card))}
+ if(c.token)return;const x=card(c.n);if(pos==='（表側）')x.up=true;
+ pos==='の上'?g[to].unshift(x):g[to].push(x)})}
+function place(i){const p=pick,c=get(p),u=under;if(p.p==='z'&&p.i===i)return;
+ if(u&&!S.g.z[i]){alert('素材を重ねる先のカードを選んでください');return}
+ pick=null;act(`${c.n} → ${zname(i)}${u?'の素材':''}`,g=>{const t=g.z[i];take(g,p);
+ if(u){t.mats.push(...(c.token?[]:[c.n]),...c.mats);return}
+ if(p.p!=='z'){c.up=false;c.def=false}
+ if(t){c.mats.push(...t.mats,...(t.token?[]:[t.n]))}g.z[i]=c})}
+function face(c){return c?(c.down?'<small>裏</small>':'')+esc(c.n)+(c.def?'<small>守備</small>':'')+(c.mats&&c.mats.length?`<small>素材${c.mats.length}</small>`:'')+(c.ctr?`<small>カウンター${c.ctr}</small>`:''):''}
+const cls=c=>'z'+(c?' card'+(c.down?' down':'')+(c.def?' def':''):'');
+function render(){const g=S.g;
+ $('top').innerHTML=btn('edit','デッキ編集')+(g?`<b>LP ${g.lp}</b>`+btn('lp','LP増減')+btn('log','履歴'):'');
+ if(!g){$('board').innerHTML=$('piles').innerHTML=$('hand').innerHTML=$('bar').innerHTML='';$('msg').innerHTML=btn('start','このデッキで開始');return}
+ $('msg').innerHTML=pick?`<b>${under?'素材を入れる':'置く'}場所をタップ</b>`+btn('cancel','やめる'):'';
+ const zone=(i,label)=>{const c=g.z[i];return btn('z:'+i,c?face(c):`<small>${label}</small>`,cls(c))};
+ const pile=k=>btn('pile:'+k,`${NAMES[k]}<b>${g[k].length}</b>`,'z');
+ $('board').className=pick?'pick':'';
+ $('board').innerHTML=zone(12,'フィールド')+zone(0,'EXモンスター')+pile('gy')+zone(1,'EXモンスター')+pile('ban')
+  +[2,3,4,5,6].map(i=>zone(i,'モンスター')).join('')+[7,8,9,10,11].map(i=>zone(i,i===7||i===11?'魔法・罠<br>P':'魔法・罠')).join('');
+ $('piles').innerHTML=btn('pile:deck',`デッキ ${g.deck.length}`)+btn('pile:ex',`EX ${g.ex.length}`)+btn('token','トークン追加')+`<span>手札 ${g.hand.length}</span>`;
+ $('hand').innerHTML=g.hand.map((c,i)=>btn('c:hand:'+i,esc(c.n),'z card')).join('');
+ $('bar').innerHTML=btn('draw','ドロー')+btn('undo','1手戻す')+btn('mull','引き直し')+btn('start','リセット')}
+function open_(h){$('sheet').innerHTML=btn('close','閉じる')+h}
+function close(){$('sheet').innerHTML=''}
+let sel;
+function menu(p){sel=p;const c=get(p);let h=`<h3>${esc(c.n)}</h3><div class="row">`+btn('move',p.p==='z'?'別の場所へ／重ねる':'場に出す／重ねる')+btn('under','X素材にする')
+ +btn('to:hand','手札')+btn('to:gy','墓地')+btn('to:ban','除外')+btn('to:deck:の上','デッキの上')+btn('to:deck:の下','デッキの下')+btn('to:ex','EXデッキ')+btn('to:ex:（表側）','EXに表側で')+'</div>';
+ if(p.p==='z'){h+='<div class="row">'+btn('down',c.down?'表側にする':'裏側にする')+btn('def',c.def?'攻撃表示':'守備表示')+btn('ctr:1','カウンター＋')+btn('ctr:-1','カウンター−')+(c.token?btn('del','トークン削除'):'')+'</div>';
+  h+='<div class="list">'+c.mats.map((n,i)=>btn('mat:'+i,esc(n)+' を墓地へ取り除く')).join('')+'</div>'}
+ open_(h)}
+function pile(k){const a=S.g[k];open_(`<h3>${NAMES[k]} ${a.length}枚</h3>`+(k==='deck'?btn('shuf','シャッフル')+'<input id="q" placeholder="カード名で検索">':'')
+ +'<div class="list">'+a.map((c,i)=>btn(`c:${k}:${i}`,esc(c.n)+(c.up?'（表側）':''))).join('')+'</div>')}
+function edit(){const d=S.decks[S.cur];open_(`<h3>デッキ編集</h3><select id="dsel">${Object.keys(S.decks).map(n=>`<option ${n===S.cur?'selected':''}>${esc(n)}</option>`).join('')}</select>
+ <input id="dname" value="${esc(S.cur)}">メイン（1行に「カード名 枚数」）<textarea id="dmain" rows="10" placeholder="灰流うらら 3">${esc(d.main)}</textarea>EX<textarea id="dex" rows="5">${esc(d.ex)}</textarea><div id="cnt"></div>
+ <div class="row">${btn('dsave','保存')}${btn('dplay','保存して開始')}${btn('dnew','新規')}${btn('ddel','削除')}</div>`);count()}
+function count(){$('cnt').textContent=`メイン ${parse($('dmain').value).length}枚／EX ${parse($('dex').value).length}枚`}
+function dsave(){const n=$('dname').value.trim()||S.cur;if(n!==S.cur){if(S.decks[n]&&!confirm('同名のデッキを上書きしますか？'))return false;delete S.decks[S.cur];S.cur=n}S.decks[n]={main:$('dmain').value,ex:$('dex').value};save();return true}
+document.addEventListener('input',e=>{if(e.target.id==='q')document.querySelectorAll('.list button').forEach(b=>b.hidden=!b.textContent.includes(e.target.value));if(e.target.id==='dmain'||e.target.id==='dex')count()});
+document.addEventListener('change',e=>{if(e.target.id==='dsel'){S.cur=e.target.value;save();edit()}});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const [a,x,y]=b.dataset.a.split(':'),g=S.g;
+ const mod=(t,f)=>{const i=sel.i;act(`${get(sel).n}：${t}`,g=>f(g.z[i]));menu(sel)};
+ if(a==='close')close();
+ else if(a==='edit')edit();
+ else if(a==='start')start();
+ else if(a==='dsave'){if(dsave())edit()}
+ else if(a==='dplay'){if(dsave())start()}
+ else if(a==='dnew'){let n='新規デッキ',i=2;while(S.decks[n])n='新規デッキ'+i++;S.decks[n]={main:'',ex:''};S.cur=n;save();edit()}
+ else if(a==='ddel'){if(confirm('このデッキを削除しますか？')){delete S.decks[S.cur];if(!Object.keys(S.decks).length)S.decks['マイデッキ']={main:'',ex:''};S.cur=Object.keys(S.decks)[0];save();edit()}}
+ else if(a==='cancel'){pick=null;render()}
+ else if(a==='z'){if(pick)place(+x);else if(g.z[+x])menu({p:'z',i:+x})}
+ else if(a==='c'){pick=null;render();menu({p:x,i:+y})}
+ else if(a==='pile'){pick=null;render();pile(x)}
+ else if(a==='move'||a==='under'){pick=sel;under=a==='under';close();render()}
+ else if(a==='to')send(sel,x,y)
+ else if(a==='down')mod('表裏を変更',c=>c.down=!c.down);
+ else if(a==='def')mod('表示形式を変更',c=>c.def=!c.def);
+ else if(a==='ctr')mod('カウンター'+(x>0?'＋1':'−1'),c=>c.ctr=Math.max(0,c.ctr+ +x));
+ else if(a==='mat')mod('素材を取り除く',c=>S.g.gy.push(card(c.mats.splice(+x,1)[0])));
+ else if(a==='del'){const i=sel.i;close();act('トークン削除',g=>g.z[i]=null)}
+ else if(a==='token'){const i=[2,3,4,5,6,0,1].find(i=>!g.z[i]);if(i!==undefined)act('トークン追加',g=>g.z[i]={...card('トークン'),token:true,def:true})}
+ else if(a==='draw'){pick=null;if(g.deck.length)act('ドロー',g=>g.hand.push(g.deck.shift()))}
+ else if(a==='mull'){pick=null;close();act('手札を戻して引き直し',g=>{const n=g.hand.length;g.deck.push(...g.hand);shuffle(g.deck);g.hand=g.deck.splice(0,n)})}
+ else if(a==='shuf'){act('シャッフル',g=>shuffle(g.deck));pile('deck')}
+ else if(a==='undo'){if(S.h.length){S.g=JSON.parse(S.h.pop());pick=null;close();save();render()}}
+ else if(a==='lp'){const v=Number((prompt('増減する値（例 -1000）')||'').normalize('NFKC'));if(v)act(`LP ${v>0?'+':''}${v}`,g=>g.lp=Math.max(0,g.lp+v))}
+ else if(a==='log')open_('<h3>操作履歴（新しい順）</h3>'+g.log.map(l=>`<p>${esc(l)}</p>`).join(''));
+});
+render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script><script src="cards.js"></script></body></html>
